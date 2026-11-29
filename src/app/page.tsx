@@ -126,7 +126,7 @@ export default function Home() {
           badge="🎴 เกมใหม่"
           badgeTone="violet"
           title="จับคู่ภาพเหมือน ฝึกจิตเสริมดวง"
-          description="เปิดไพ่ทีละ 2 ใบ หาคู่สัญลักษณ์มงคลให้ครบ 6 คู่ใน 12 เทิร์น คู่ละ +5 เหรียญ ครบกระดานโบนัส +15 เหรียญ"
+          description="เปิดไพ่ทีละ 2 ใบ หาคู่สัญลักษณ์มงคลให้ครบ 6 คู่ใน 12 เทิร์น คู่ละ +5 เหรียญ ครบกระดานยิ่งเร็วยิ่งได้มาก สูงสุด 500 เหรียญเมื่อครบใน 6 เทิร์น"
           price={
             <span className="inline-flex items-center gap-1">
               <CoinIcon className="size-4" /> {formatCoins(20)} เหรียญ / รอบ · วันละ 3 รอบ

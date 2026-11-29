@@ -7,8 +7,8 @@ import { toMatchView, type MatchRoundView } from "@/lib/match-game/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * Start a round of จับคู่ภาพเหมือน. Nothing is read from the request body: the layout is shuffled here and `match_start` (migration 0022)
- * checks the daily limit, charges the round and stores it in one transaction.
+ * Start a round of จับคู่ภาพเหมือน. Nothing is read from the request body: the layout is shuffled here and `match_start_v2` (migration 0026,
+ * else `match_start` of 0022) checks the daily limit, charges the round and stores it in one transaction.
  */
 export async function POST() {
   const ctx: { userId?: string } = {};
@@ -19,7 +19,11 @@ export async function POST() {
     const limited = rateLimitResponse(user.id, "matchStart");
     if (limited) return limited;
 
-    const { data, error } = await createAdminClient().rpc("match_start", { p_user_id: user.id, p_layout: dealLayout() });
+    const admin = createAdminClient();
+    const args = { p_user_id: user.id, p_layout: dealLayout() };
+    let { data, error } = await admin.rpc("match_start_v2", args);
+    // migration 0026 not installed yet: a round under the original rewards
+    if (error?.code === "PGRST202") ({ data, error } = await admin.rpc("match_start", args));
     if (error) {
       if (shouldAlertRpcError(error)) await alertAdminError({ where: "match_start (เริ่มรอบจับคู่)", userId: user.id, error });
       return rpcErrorResponse(error);

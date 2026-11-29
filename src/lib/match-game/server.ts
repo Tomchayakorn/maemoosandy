@@ -1,7 +1,14 @@
 import "server-only";
 import { bangkokDate } from "@/lib/cat-game/config";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { RulesVersion } from "./config";
 import { toMatchView, type MatchRoundView } from "./types";
+
+/** The reward rules new rounds are played under: 2 (the ladder up to 500) once migration 0026 is installed, else 1. */
+export async function matchRulesVersion(): Promise<RulesVersion> {
+  const { error } = await createAdminClient().rpc("match_tier_total", { p_turns: 6 });
+  return error ? 1 : 2;
+}
 
 /**
  * The verified user's unfinished round (if any), wallet balance and rounds started today, read on the server. Only what the player has already

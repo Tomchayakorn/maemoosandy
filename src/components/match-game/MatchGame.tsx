@@ -9,7 +9,9 @@ import { GoldButton, goldButtonClass } from "@/components/ui/GoldButton";
 import { matchSfx } from "@/lib/audio/matchSfx";
 import { formatCountdown, msUntilReset } from "@/lib/cat-game/countdown";
 import { useSurpriseBlock } from "@/lib/cat-game/surprise-block";
-import { CARDS, CLEAR_BONUS, COST, DAILY_ROUNDS, MAX_PAYOUT, MAX_TURNS, PAIR_REWARD, PAIRS, REVEAL_MS, roundsLeft } from "@/lib/match-game/config";
+import {
+  CARDS, CLEAR_BONUS, COST, DAILY_ROUNDS, MAX_TURNS, PAIR_REWARD, PAIRS, REVEAL_MS, TIER_TOTALS, clearBonus, fastestClear, maxPayout, roundsLeft, type RulesVersion,
+} from "@/lib/match-game/config";
 import { reconcileMatch } from "@/lib/match-game/reconcile";
 import { STALE_CODES, type MatchCardFace, type MatchRoundView, type MatchStateResponse } from "@/lib/match-game/types";
 import { formatCoins } from "@/lib/pricing";
@@ -20,6 +22,8 @@ import { MatchCard, type CardState } from "./MatchCard";
 type ApiError = { error?: { code?: string; message?: string } };
 /** the soft light after a found pair (`clear` = it was the last one); `key` restarts it for the next pair */
 type Glow = { kind: "pair" | "clear"; key: number; positions: number[] };
+/** a cleared board paying at least this much gets a second burst of confetti */
+const BIG_WIN = 150;
 /** a sound that answers a flip waits for the card to finish turning */
 const AFTER_FLIP = 0.3;
 
@@ -32,11 +36,14 @@ export function MatchGame({
   initialRound,
   initialRoundsToday,
   unavailable = false,
+  rules = 1,
 }: {
   initialBalance: number;
   initialRound: MatchRoundView | null;
   initialRoundsToday: number;
   unavailable?: boolean;
+  /** the reward rules new rounds are played under (2 = the ladder up to 500, migration 0026) */
+  rules?: RulesVersion;
 }) {
   const router = useRouter();
   const reduce = useReducedMotion();
@@ -198,6 +205,7 @@ export function MatchGame({
           if (view.pairs === PAIRS) {
             matchSfx.clear(AFTER_FLIP);
             goldCelebration();
+            if (view.payout >= BIG_WIN) setTimeout(goldCelebration, 600);
           } else if (result.match) {
             matchSfx.match(AFTER_FLIP);
             matchSfx.over(AFTER_FLIP + 0.7);
@@ -242,11 +250,18 @@ export function MatchGame({
         : "เปิดไพ่ 2 ใบ หาสัญลักษณ์ที่เหมือนกัน";
 
   const cleared = finished && round?.pairs === PAIRS;
+  const version: RulesVersion = round ? round.version : rules; // a running round keeps the rules it started with
+  const fastest = round && active ? fastestClear(round.turnsUsed, round.pairs) : null;
+  // the step of the ladder to light up: the one still within reach, or the one just won
+  const step = cleared && round ? round.turnsUsed : fastest;
 
   return (
     <section className="flex flex-col gap-3 text-center">
       <p className="text-sm text-cream-muted">
-        เหรียญคงเหลือ <b data-testid="match-balance" className="text-gold-light">{formatCoins(balance)}</b> · รอบละ {COST} · สูงสุด {MAX_PAYOUT}
+        เหรียญคงเหลือ <b data-testid="match-balance" className="text-gold-light">{formatCoins(balance)}</b> · รอบละ {COST}
+        <span data-testid="match-max" className="block">
+          🏆 สูงสุด <b className="text-gold-light">{formatCoins(maxPayout(version))}</b> เหรียญ{version === 2 && ` เมื่อครบใน ${PAIRS} เทิร์น`}
+        </span>
       </p>
 
       {unavailable && <p className="match-panel rounded-2xl p-3 text-sm text-gold-light">เกมนี้ยังเตรียมระบบไม่เสร็จ กรุณากลับมาใหม่ภายหลังค่ะ</p>}
@@ -265,9 +280,20 @@ export function MatchGame({
             <p
               data-testid="match-hint"
               aria-live="polite"
-              className={"match-panel mx-auto rounded-full px-5 py-2 font-serif text-sm " + (peek ? "text-rose-200" : last === "match" && !round?.open ? "text-emerald-300" : "text-gold-light")}
+              className={"match-panel mx-auto rounded-3xl px-5 py-1.5 font-serif text-sm " + (peek ? "text-rose-200" : last === "match" && !round?.open ? "text-emerald-300" : "text-gold-light")}
             >
               {hint}
+              {version === 2 && (
+                <span data-testid="match-target" className="block font-sans text-[11px] text-cream-muted">
+                  {fastest !== null ? (
+                    <>
+                      ครบเร็วสุดในเทิร์น {fastest} รับ <b className="text-gold-light">{formatCoins(TIER_TOTALS[fastest])}</b>
+                    </>
+                  ) : (
+                    <>ครบกระดานไม่ทันแล้ว เก็บคู่ละ +{PAIR_REWARD}</>
+                  )}
+                </span>
+              )}
             </p>
           ) : finished && peek ? (
             <p className="match-panel mx-auto rounded-full px-5 py-2 font-serif text-sm text-rose-200">ครบ {MAX_TURNS} เทิร์นแล้ว…</p>
@@ -341,29 +367,69 @@ export function MatchGame({
       </div>
 
       <div data-testid="match-note" className="match-panel flex flex-col gap-2 rounded-3xl p-3">
-        <p className="font-serif text-sm text-gold-light">✦ กติกาย่อ ✦</p>
-        <ul className="grid grid-cols-3 gap-1.5 text-[11px] leading-snug text-cream-muted">
-          <li className="rounded-xl border border-[#e8ce96]/25 bg-velvet/45 px-1 py-1.5">
-            จับคู่ได้
-            <b className="block font-tarot text-base text-gold-light">+{PAIR_REWARD}</b>
-            ต่อคู่
-          </li>
-          <li className="rounded-xl border border-[#e8ce96]/25 bg-velvet/45 px-1 py-1.5">
-            ครบ {PAIRS} คู่
-            <b className="block font-tarot text-base text-gold-light">+{CLEAR_BONUS}</b>
-            โบนัส
-          </li>
-          <li className="rounded-xl border border-[#e8ce96]/25 bg-velvet/45 px-1 py-1.5">
-            เล่นได้
-            <b className="block font-tarot text-base text-gold-light">{DAILY_ROUNDS}</b>
-            รอบต่อวัน
-          </li>
-        </ul>
+        <p className="font-serif text-sm text-gold-light">✦ {version === 2 ? "ตารางรางวัล (ยอดรวมต่อรอบ)" : "กติกาย่อ"} ✦</p>
+        {version === 2 ? (
+          <Ladder step={step} />
+        ) : (
+          <ul className="grid grid-cols-3 gap-1.5 text-[11px] leading-snug text-cream-muted">
+            <li className="rounded-xl border border-[#e8ce96]/25 bg-velvet/45 px-1 py-1.5">
+              จับคู่ได้
+              <b className="block font-tarot text-base text-gold-light">+{PAIR_REWARD}</b>
+              ต่อคู่
+            </li>
+            <li className="rounded-xl border border-[#e8ce96]/25 bg-velvet/45 px-1 py-1.5">
+              ครบ {PAIRS} คู่
+              <b className="block font-tarot text-base text-gold-light">+{CLEAR_BONUS}</b>
+              โบนัส
+            </li>
+            <li className="rounded-xl border border-[#e8ce96]/25 bg-velvet/45 px-1 py-1.5">
+              เล่นได้
+              <b className="block font-tarot text-base text-gold-light">{DAILY_ROUNDS}</b>
+              รอบต่อวัน
+            </li>
+          </ul>
+        )}
         <p className="text-xs leading-relaxed text-cream-muted">
-          รอบละไม่เกิน {MAX_TURNS} เทิร์น รับสูงสุด {MAX_PAYOUT} เหรียญ รางวัลเข้ากระเป๋าเหรียญทันที
+          {version === 2 ? (
+            <>
+              จับคู่ได้คู่ละ +{PAIR_REWARD} เข้ากระเป๋าทันที เมื่อครบ {PAIRS} คู่ ระบบจ่ายส่วนที่เหลือให้ครบตามตาราง ถ้าเทิร์นหมดก่อนได้เฉพาะคู่ละ +{PAIR_REWARD} · เล่นได้วันละ {DAILY_ROUNDS} รอบ
+            </>
+          ) : (
+            <>
+              รอบละไม่เกิน {MAX_TURNS} เทิร์น รับสูงสุด {maxPayout(1)} เหรียญ รางวัลเข้ากระเป๋าเหรียญทันที
+            </>
+          )}
         </p>
       </div>
     </section>
+  );
+}
+
+/** The ladder of version 2: the total a cleared board pays by the number of turns used. `step` lights the one in reach / just won. */
+function Ladder({ step }: { step: number | null }) {
+  return (
+    <div>
+      <p className="mb-1 text-[11px] text-cream-muted">ครบ {PAIRS} คู่ภายในเทิร์นที่</p>
+      <ol data-testid="match-ladder" className="grid grid-cols-7 gap-1" aria-label="ตารางรางวัลตามจำนวนเทิร์น">
+        {Object.entries(TIER_TOTALS).map(([turns, total]) => {
+          const lit = step === Number(turns);
+          return (
+            <li
+              key={turns}
+              data-turns={turns}
+              data-lit={lit}
+              className={
+                "rounded-lg border py-1 leading-tight " +
+                (lit ? "border-gold-light bg-[linear-gradient(160deg,#fbe8a0,#d4af37)] text-velvet" : "border-[#e8ce96]/25 bg-velvet/45 text-cream-muted")
+              }
+            >
+              <span className="block text-[10px]">{turns}</span>
+              <b className={"font-tarot text-sm " + (lit ? "" : "text-gold-light")}>{total}</b>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -378,6 +444,7 @@ function Chip({ label, value, gold }: { label: string; value: string; gold?: boo
 
 function Summary({ round, left, reduce, onNext, onReset }: { round: MatchRoundView; left: number; reduce: boolean; onNext: () => void; onReset: () => void }) {
   const cleared = round.pairs === PAIRS;
+  const bonus = clearBonus(round.turnsUsed, round.version);
   const net = round.payout - COST;
   return (
     <motion.div
@@ -389,10 +456,12 @@ function Summary({ round, left, reduce, onNext, onReset }: { round: MatchRoundVi
       className={"match-panel relative flex flex-col items-center gap-1.5 rounded-3xl p-4 " + (cleared ? "border-[#f3d98b]/90! shadow-[0_0_34px_-8px_rgb(243_217_139/0.8)]!" : "")}
     >
       {cleared && <span aria-hidden className="match-flash match-flash-clear" />}
-      <p className="font-serif text-lg text-gold-light">{cleared ? "✨ จับคู่ครบทั้งกระดาน! ✨" : `ครบ ${MAX_TURNS} เทิร์นแล้ว`}</p>
+      <p className="font-serif text-lg text-gold-light">
+        {!cleared ? `ครบ ${MAX_TURNS} เทิร์นแล้ว` : round.version === 2 && round.turnsUsed === PAIRS ? "🏆 รางวัลสูงสุด! ครบโดยไม่พลาดเลย 🏆" : "✨ จับคู่ครบทั้งกระดาน! ✨"}
+      </p>
       <p className="font-tarot text-4xl font-bold text-gold-gradient">+{formatCoins(round.payout)}</p>
       <p className="text-sm text-cream">
-        จับคู่ได้ {round.pairs}/{PAIRS} คู่ · ใช้ {round.turnsUsed} เทิร์น{cleared && ` · รวมโบนัส +${CLEAR_BONUS}`}
+        จับคู่ได้ {round.pairs}/{PAIRS} คู่ · ใช้ {round.turnsUsed} เทิร์น{cleared && bonus > 0 && ` · รวมโบนัส +${formatCoins(bonus)}`}
       </p>
       <p className="text-xs text-cream-muted">
         ค่าเล่น {COST} เหรียญ · สุทธิ <b className={net >= 0 ? "text-emerald-300" : "text-rose-300"}>{net >= 0 ? "+" : "−"}{formatCoins(Math.abs(net))}</b> · คงเหลือ {formatCoins(round.balance)} เหรียญ

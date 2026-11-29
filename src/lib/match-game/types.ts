@@ -1,4 +1,5 @@
 import type { RpcErrorCode } from "@/types/database";
+import type { RulesVersion } from "./config";
 
 export type MatchCardFace = { position: number; symbol: number };
 
@@ -17,6 +18,8 @@ export type MatchRoundView = {
   layout: number[] | null;
   balance: number;
   roundsToday: number;
+  /** the reward rules this round was started under (2 = the ladder up to 500) */
+  version: RulesVersion;
   /** only on a flip response */
   flip: null | {
     position: number;
@@ -44,6 +47,8 @@ type Raw = {
   layout: number[] | null;
   balance: number;
   rounds_today: number;
+  /** absent before migration 0026 */
+  rules_version?: number | null;
   flip?: {
     position: number;
     symbol: number;
@@ -70,6 +75,7 @@ export function toMatchView(r: Raw): MatchRoundView {
     layout: r.status === "finished" ? (r.layout ?? null) : null,
     balance: r.balance,
     roundsToday: r.rounds_today,
+    version: r.rules_version === 2 ? 2 : 1,
     flip: f
       ? {
           position: f.position,

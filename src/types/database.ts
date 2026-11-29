@@ -277,6 +277,8 @@ export type Database = {
           pairs: number;
           payout: number;
           status: "active" | "finished";
+          /** migration 0026; absent before it */
+          rules_version?: number;
           created_at: Timestamp;
           finished_at: Timestamp | null;
         };
@@ -517,6 +519,14 @@ export type Database = {
         Returns: Json; // round view without the hidden layout
       };
       match_start: {
+        Args: { p_user_id: string; p_layout: number[] };
+        Returns: Json;
+      };
+      match_tier_total: {
+        Args: { p_turns: number };
+        Returns: number;
+      };
+      match_start_v2: {
         Args: { p_user_id: string; p_layout: number[] };
         Returns: Json;
       };

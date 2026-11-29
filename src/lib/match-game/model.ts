@@ -1,7 +1,7 @@
-/** Reference model of migration 0022's match_start / match_flip (pure, used by tests; the database is the real thing). */
-import { CARDS, CLEAR_BONUS, COST, DAILY_ROUNDS, MAX_TURNS, PAIR_REWARD, PAIRS } from "./config";
+/** Reference model of match_start / match_start_v2 / match_flip (migrations 0022, 0026). Pure, used by tests; the database is the real thing. */
+import { CARDS, COST, DAILY_ROUNDS, MAX_TURNS, PAIR_REWARD, PAIRS, clearBonus, type RulesVersion } from "./config";
 
-export type ModelRound = { id: number; day: string; layout: number[]; matched: Set<number>; first: number | null; turns: number; pairs: number; payout: number; status: "active" | "finished" };
+export type ModelRound = { id: number; day: string; layout: number[]; matched: Set<number>; first: number | null; turns: number; pairs: number; payout: number; status: "active" | "finished"; version?: RulesVersion };
 export type ModelState = { balance: number; rounds: ModelRound[]; ledger: { reason: "match_bet" | "match_win" | "match_bonus"; delta: number; roundId: number }[] };
 
 export const newState = (balance: number): ModelState => ({ balance, rounds: [], ledger: [] });
@@ -17,6 +17,13 @@ export function start(s: ModelState, layout: number[], day: string): ModelRound 
   s.rounds.push(round);
   s.balance -= COST;
   s.ledger.push({ reason: "match_bet", delta: -COST, roundId: round.id });
+  return round;
+}
+
+/** match_start_v2: the same start, marked as a round of the ladder rewards. */
+export function startTiered(s: ModelState, layout: number[], day: string): ModelRound {
+  const round = start(s, layout, day);
+  round.version = 2;
   return round;
 }
 
@@ -38,7 +45,7 @@ export function flip(s: ModelState, r: ModelRound, position: number, step: numbe
     r.matched.add(r.first).add(position);
     r.pairs += 1;
     pairReward = PAIR_REWARD;
-    if (r.pairs === PAIRS) bonus = CLEAR_BONUS;
+    if (r.pairs === PAIRS) bonus = clearBonus(r.turns, r.version ?? 1);
     s.balance += pairReward + bonus;
     r.payout += pairReward + bonus;
     s.ledger.push({ reason: "match_win", delta: pairReward, roundId: r.id });

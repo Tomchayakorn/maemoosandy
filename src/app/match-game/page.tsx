@@ -5,13 +5,13 @@ import { Suspense } from "react";
 import { MatchGame } from "@/components/match-game/MatchGame";
 import { MatchRules } from "@/components/rules/MatchRules";
 import { RulesGate } from "@/components/rules/RulesGate";
-import { CARDS, COST, DAILY_ROUNDS, MAX_PAYOUT } from "@/lib/match-game/config";
-import { loadMatchState } from "@/lib/match-game/server";
+import { CARDS, COST, DAILY_ROUNDS, PAIRS, maxPayout } from "@/lib/match-game/config";
+import { loadMatchState, matchRulesVersion } from "@/lib/match-game/server";
 import { getCurrentUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "จับคู่ภาพเหมือน",
-  description: `เปิดไพ่ ${CARDS} ใบ จับคู่สัญลักษณ์มงคล รอบละ ${COST} เหรียญ รับสูงสุด ${MAX_PAYOUT} เหรียญ เล่นได้วันละ ${DAILY_ROUNDS} รอบ`,
+  description: `เปิดไพ่ ${CARDS} ใบ จับคู่สัญลักษณ์มงคล รอบละ ${COST} เหรียญ รับสูงสุด ${maxPayout()} เหรียญเมื่อครบใน ${PAIRS} เทิร์น เล่นได้วันละ ${DAILY_ROUNDS} รอบ`,
 };
 
 export default function MatchGamePage() {
@@ -39,8 +39,8 @@ async function Gate() {
   await connection();
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/match-game");
-  const state = await loadMatchState(user.id);
-  return <MatchGame initialBalance={state.balance} initialRound={state.round} initialRoundsToday={state.roundsToday} unavailable={state.unavailable} />;
+  const [state, rules] = await Promise.all([loadMatchState(user.id), matchRulesVersion()]);
+  return <MatchGame initialBalance={state.balance} initialRound={state.round} initialRoundsToday={state.roundsToday} unavailable={state.unavailable} rules={rules} />;
 }
 
 /** The rules pop-up remembers its confirmation per user, so it needs the signed-in user's id (hence its own Suspense). */
@@ -48,9 +48,11 @@ async function RulesForUser() {
   await connection();
   const user = await getCurrentUser();
   if (!user) return null;
+  const rules = await matchRulesVersion();
+  // new rewards are shown to everyone once more (their own confirmation key)
   return (
-    <RulesGate game="match-game" userId={user.id} title="กติกาการเล่น" startLabel="ยืนยันกติกา เริ่มเล่นเกม">
-      <MatchRules />
+    <RulesGate game={rules === 2 ? "match-game-tiers" : "match-game"} userId={user.id} title="กติกาการเล่น" startLabel="ยืนยันกติกา เริ่มเล่นเกม">
+      <MatchRules version={rules} />
     </RulesGate>
   );
 }
